@@ -714,6 +714,16 @@ describe("BetterIriga Civic Data & Provenance Engine (ADR-0001, ADR-0002, ADR-00
       layoutContent.includes("<SpeedInsights />") || layoutContent.includes("<SpeedInsights/>"),
       "layout.tsx must render <SpeedInsights />"
     )
+
+    // Ensure bun.lock stays in sync with package.json dependencies (prevents --frozen-lockfile CI failures)
+    const pkgJson = JSON.parse(fs.readFileSync("package.json", "utf8"))
+    const bunLockContent = fs.readFileSync("bun.lock", "utf8")
+    for (const dep of Object.keys(pkgJson.dependencies ?? {})) {
+      assert.ok(
+        bunLockContent.includes(`"${dep}"`),
+        `bun.lock must contain dependency "${dep}" from package.json`
+      )
+    }
   })
 
   it("handles Freedom Wall API endpoints and Supabase diagnostics gracefully", async () => {
