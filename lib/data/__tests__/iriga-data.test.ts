@@ -1799,4 +1799,61 @@ describe("BetterIriga Civic Data & Provenance Engine (ADR-0001, ADR-0002, ADR-00
       "All long URLs, API paths, and citation badges must include break-all / break-words to prevent mobile horizontal overflow"
     )
   })
+
+  it("configures Cloudflare Workers deployment via @opennextjs/cloudflare and wrangler.jsonc", () => {
+    assert.ok(fs.existsSync("wrangler.jsonc"), "wrangler.jsonc must exist")
+    assert.ok(fs.existsSync("open-next.config.ts"), "open-next.config.ts must exist")
+    assert.ok(fs.existsSync("public/_headers"), "public/_headers must exist")
+
+    const wranglerConfig = fs.readFileSync("wrangler.jsonc", "utf8")
+    assert.ok(
+      wranglerConfig.includes('".open-next/worker.js"') &&
+      wranglerConfig.includes('".open-next/assets"') &&
+      wranglerConfig.includes('"nodejs_compat"') &&
+      wranglerConfig.includes('"global_fetch_strictly_public"') &&
+      wranglerConfig.includes('"WORKER_SELF_REFERENCE"'),
+      "wrangler.jsonc must configure OpenNext worker entrypoint, static assets, nodejs_compat, global_fetch_strictly_public, and WORKER_SELF_REFERENCE"
+    )
+
+    const openNextConfig = fs.readFileSync("open-next.config.ts", "utf8")
+    assert.ok(
+      openNextConfig.includes("defineCloudflareConfig"),
+      "open-next.config.ts must call defineCloudflareConfig"
+    )
+
+    const nextConfigContent = fs.readFileSync("next.config.ts", "utf8")
+    assert.ok(
+      nextConfigContent.includes("initOpenNextCloudflareForDev"),
+      "next.config.ts must wire initOpenNextCloudflareForDev"
+    )
+
+    const pkgJson = JSON.parse(fs.readFileSync("package.json", "utf8"))
+    assert.ok(
+      pkgJson.scripts?.["cf:build"]?.includes("opennextjs-cloudflare build") &&
+      pkgJson.scripts?.["cf:deploy"]?.includes("opennextjs-cloudflare deploy"),
+      "package.json must expose cf:build and cf:deploy scripts"
+    )
+
+    const publicHeaders = fs.readFileSync("public/_headers", "utf8")
+    assert.ok(
+      publicHeaders.includes("/_next/static/*") &&
+      publicHeaders.includes("max-age=31536000, immutable"),
+      "public/_headers must cache immutable Next.js static assets on Cloudflare Workers"
+    )
+
+    // Ensure every static asset in public/ stays under Cloudflare Workers' 25 MiB per-asset limit
+    const maxAssetBytes = 25 * 1024 * 1024
+    const walkPublic = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = `${dir}/${entry.name}`
+        return entry.isDirectory() ? walkPublic(full) : [full]
+      })
+    for (const file of walkPublic("public")) {
+      const size = fs.statSync(file).size
+      assert.ok(
+        size <= maxAssetBytes,
+        `Public asset "${file}" (${(size / (1024 * 1024)).toFixed(1)} MiB) exceeds Cloudflare Workers 25 MiB per-asset limit`
+      )
+    }
+  })
 })
